@@ -591,7 +591,6 @@ code {
 .step-body > p {
   margin: 0 0 14px;
   color: var(--muted);
-  max-width: 62ch;
 }
 
 .step-body > p:last-child {
