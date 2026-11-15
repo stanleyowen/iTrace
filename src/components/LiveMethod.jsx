@@ -2,20 +2,82 @@ import { useEffect, useMemo, useState } from 'react'
 import Icon from './Icon'
 import Step from './Step'
 import { usePersistentState } from '../hooks/usePersistentState'
-import { DEFAULT_PRESET, SPEED_PRESETS, buildScript, estimateUnfollowMs, resolveConfig } from '../lib/script'
+import { DEFAULT_PRESET, MIN, SPEED_PRESETS, buildScript, estimateUnfollowMs, resolveConfig } from '../lib/script'
 import { consoleShortcut, formatDuration } from '../lib/format'
 
-const FIELDS = [
-  { key: 'delayMs', label: 'Delay', unit: 'ms', step: 100 },
-  { key: 'jitterMs', label: 'Random extra', unit: 'ms', step: 100 },
-  { key: 'pauseEvery', label: 'Break every', unit: 'requests', step: 1 },
-  { key: 'pauseMs', label: 'Break length', unit: 'ms', step: 500 },
+// Values are stored in ms / counts (what the script uses) but edited in seconds.
+// Unfollowing comes first: it's the pacing Instagram actually enforces.
+const GROUPS = [
+  {
+    key: 'unfollow',
+    title: 'Unfollowing',
+    hint: 'Instagram watches this closely.',
+    countUnit: 'unfollows',
+    waitLabel: 'Wait between',
+  },
+  {
+    key: 'fetch',
+    title: 'Loading lists',
+    hint: 'Read-only, so lower risk.',
+    countUnit: 'pages',
+    waitLabel: 'Wait between',
+  },
 ]
 
-const GROUPS = [
-  { key: 'fetch', title: 'Loading lists', hint: 'Read-only requests.' },
-  { key: 'unfollow', title: 'Unfollowing', hint: 'Keep the delay above 2,500 ms.' },
+const fieldsFor = (group) => [
+  { key: 'delayMs', label: group.waitLabel, unit: 's', scale: 1000 },
+  { key: 'jitterMs', label: 'Random extra, up to', unit: 's', scale: 1000 },
+  { key: 'pauseEvery', label: 'Break every', unit: group.countUnit, scale: 1 },
+  { key: 'pauseMs', label: 'Break length', unit: 's', scale: 1000 },
 ]
+
+const RISKY_UNFOLLOW_MS = 2000
+
+const toText = (value, scale) =>
+  value === '' || value === null || value === undefined || !Number.isFinite(Number(value))
+    ? ''
+    : String(Number(value) / scale)
+
+/** '' means "fall back to the default"; null means "not a number yet, don't commit". */
+function fromText(text, scale) {
+  if (text.trim() === '') return ''
+  const n = Number(text)
+  return Number.isFinite(n) ? Math.round(n * scale) : null
+}
+
+/** Text input so "1." and "0.5" can be typed freely; commits ms/counts upward. */
+function NumberField({ id, label, unit, scale, value, onChange }) {
+  const [draft, setDraft] = useState(() => toText(value, scale))
+  const [seen, setSeen] = useState(value)
+  if (value !== seen) {
+    setSeen(value)
+    if (fromText(draft, scale) !== value) setDraft(toText(value, scale))
+  }
+
+  function handleChange(event) {
+    const pattern = scale === 1 ? /[^0-9]/g : /[^0-9.]/g
+    const text = event.target.value.replace(pattern, '').replace(/(\..*)\./g, '$1')
+    setDraft(text)
+    const next = fromText(text, scale)
+    if (next !== null) onChange(next)
+  }
+
+  return (
+    <div className="num-field">
+      <label htmlFor={id}>{label}</label>
+      <input
+        id={id}
+        className="num-input"
+        type="text"
+        inputMode={scale === 1 ? 'numeric' : 'decimal'}
+        autoComplete="off"
+        value={draft}
+        onChange={handleChange}
+      />
+      <span className="num-unit">{unit}</span>
+    </div>
+  )
+}
 
 function SpeedSettings({ preset, setPreset, custom, setCustom, config }) {
   const options = [...Object.entries(SPEED_PRESETS), ['custom', { label: 'Custom', hint: 'Set your own pacing.' }]]
@@ -56,29 +118,41 @@ function SpeedSettings({ preset, setPreset, custom, setCustom, config }) {
 
       {preset === 'custom' && custom && (
         <div className="custom-grid">
-          {GROUPS.map((group) => (
-            <fieldset key={group.key}>
-              <legend>
-                {group.title} <span>{group.hint}</span>
-              </legend>
-              {FIELDS.map((field) => (
-                <label key={field.key} className="num-field">
-                  <span>{field.label}</span>
-                  <span className="num-input">
-                    <input
-                      type="number"
-                      min="0"
-                      step={field.step}
-                      inputMode="numeric"
-                      value={custom[group.key]?.[field.key] ?? ''}
-                      onChange={(e) => updateField(group.key, field.key, e.target.value)}
-                    />
-                    <em>{field.unit}</em>
-                  </span>
-                </label>
-              ))}
-            </fieldset>
-          ))}
+          {GROUPS.map((group) => {
+            const headingId = `pace-${group.key}`
+            const rawDelay = Number(custom[group.key]?.delayMs)
+            const minDelay = MIN[group.key].delayMs
+            const clamped = Number.isFinite(rawDelay) && custom[group.key]?.delayMs !== '' && rawDelay < minDelay
+            const risky = group.key === 'unfollow' && config.unfollow.delayMs < RISKY_UNFOLLOW_MS
+            return (
+              <div key={group.key} className="pace-group" role="group" aria-labelledby={headingId}>
+                <div className="pace-head">
+                  <h4 id={headingId}>{group.title}</h4>
+                  <p>{group.hint}</p>
+                </div>
+                {fieldsFor(group).map((field) => (
+                  <NumberField
+                    key={field.key}
+                    id={`${group.key}-${field.key}`}
+                    label={field.label}
+                    unit={field.unit}
+                    scale={field.scale}
+                    value={custom[group.key]?.[field.key] ?? ''}
+                    onChange={(v) => updateField(group.key, field.key, v)}
+                  />
+                ))}
+                {(risky || clamped) && (
+                  <p className="pace-warn" role="status">
+                    <Icon name="info" size={14} />
+                    <span>
+                      {clamped && `The shortest wait iTrace allows is ${minDelay / 1000} s, so it will use that. `}
+                      {risky && `Under ${RISKY_UNFOLLOW_MS / 1000} s between unfollows, a temporary block is much more likely.`}
+                    </span>
+                  </p>
+                )}
+              </div>
+            )
+          })}
         </div>
       )}
     </div>

@@ -709,84 +709,112 @@ kbd {
   font-weight: 600;
 }
 
+/* Two flat columns split by a hairline — no boxes inside the speed panel. */
 .custom-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
   margin-top: 14px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.pace-group {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-width: 0;
+  padding-right: 20px;
+}
+
+.pace-group + .pace-group {
+  padding: 0 0 0 20px;
+  border-left: 1px solid var(--border);
 }
 
 @media (max-width: 640px) {
   .custom-grid {
     grid-template-columns: 1fr;
   }
+
+  .pace-group {
+    padding-right: 0;
+  }
+
+  .pace-group + .pace-group {
+    margin-top: 16px;
+    padding: 16px 0 0;
+    border-left: 0;
+    border-top: 1px solid var(--border);
+  }
 }
 
-.custom-grid fieldset {
-  margin: 0;
-  padding: 12px 14px 14px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface);
-  display: grid;
-  gap: 8px;
-}
-
-.custom-grid legend {
-  float: left;
-  width: 100%;
+.pace-head {
   margin-bottom: 4px;
-  padding: 0;
-  font-size: 13.5px;
+}
+
+.pace-head h4 {
+  margin: 0;
+  font-size: 14px;
   font-weight: 650;
 }
 
-.custom-grid legend span {
-  display: block;
-  font-weight: 400;
-  font-size: 12.5px;
+.pace-head p {
+  margin: 1px 0 0;
   color: var(--muted);
+  font-size: 13px;
 }
 
+/* label | input | unit — fixed columns so every input and unit lines up. */
 .num-field {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 72px 64px;
   align-items: center;
-  justify-content: space-between;
   gap: 10px;
-  font-size: 13.5px;
+  min-height: 34px;
+  font-size: 14px;
   color: var(--muted);
 }
 
 .num-input {
-  display: inline-flex;
-  align-items: center;
-  height: 32px;
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
   border: 1px solid var(--border-strong);
   border-radius: 8px;
-  background: var(--surface);
-  overflow: hidden;
-}
-
-.num-input:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
-}
-
-.num-input input {
-  width: 76px;
-  padding: 0 8px;
-  border: 0;
   outline: 0;
-  background: transparent;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
 
-.num-input em {
-  padding: 0 8px 0 2px;
-  font-style: normal;
-  font-size: 12px;
+.num-input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.num-unit {
+  font-size: 13px;
   color: var(--faint);
+}
+
+.pace-warn {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 4px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.pace-warn .icon {
+  flex: none;
+  margin-top: 2px;
 }
 
 /* ------------------------------------------------------------- copy & code */

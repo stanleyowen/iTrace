@@ -29,7 +29,7 @@ export const SPEED_PRESETS = {
 export const DEFAULT_PRESET = 'balanced'
 
 /** Lower bounds so a typo can't turn the script into a request flood. */
-const MIN = {
+export const MIN = {
   fetch: { delayMs: 300, jitterMs: 0, pauseEvery: 0, pauseMs: 0 },
   unfollow: { delayMs: 1000, jitterMs: 0, pauseEvery: 0, pauseMs: 0 },
 }
