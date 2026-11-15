@@ -10,7 +10,7 @@
 ;(async (CONFIG) => {
   'use strict'
 
-  const VERSION = '2.0.0'
+  const VERSION = '2.1.0'
   const APP_ID = '936619743392459'
   const PAGE_SIZE = 50
   const CACHE_MAX_AGE = 24 * 60 * 60 * 1000
@@ -1055,6 +1055,7 @@ button:disabled{cursor:not-allowed;opacity:.45}
         state.unfollowed.add(user.id)
         state.failed.delete(user.id)
       } catch (error) {
+        console.warn('[iTrace] Unfollow failed for @' + user.username + ' (' + error.kind + ', HTTP ' + (error.status ?? '-') + '):', error.message)
         // These won't fix themselves on the next account, so stop the whole run.
         if (error.kind === 'rate_limit' || error.kind === 'auth' || error.kind === 'outdated') {
           run.halted = error.kind === 'rate_limit'
@@ -1066,7 +1067,6 @@ button:disabled{cursor:not-allowed;opacity:.45}
         }
         run.failed += 1
         state.failed.add(user.id)
-        console.warn('[iTrace] Unfollow failed for @' + user.username + ':', error.message)
       }
       state.selected.delete(user.id)
       updateRow(user.id)
