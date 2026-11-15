@@ -25,7 +25,8 @@ export function consoleShortcut() {
     return { keys: ['⌘', '⌥', 'C'], browser: 'Safari', note: 'Enable Settings → Advanced → “Show features for web developers” first.' }
   }
   const browser = /Edg\//.test(ua) ? 'Edge' : 'Chrome'
-  return { keys: mac ? ['⌘', '⌥', 'J'] : ['Ctrl', 'Shift', 'J'], browser }
+  // Chromium's console makes first-time pasters type "allow pasting".
+  return { keys: mac ? ['⌘', '⌥', 'J'] : ['Ctrl', 'Shift', 'J'], browser, asksAllowPasting: true }
 }
 
 export function downloadCsv(filename, header, rows) {

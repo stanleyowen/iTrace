@@ -242,8 +242,13 @@ export default function LiveMethod() {
           <p className="hint">
             <Icon name="info" size={14} />
             <span>
-              Chrome may ask you to type <code>allow pasting</code> before it accepts pasted code.
-              That’s a standard browser safeguard. Only paste code you trust; you can read this script in full.
+              {shortcut.asksAllowPasting && (
+                <>
+                  {shortcut.browser} may ask you to type <code>allow pasting</code> before it accepts pasted code.
+                  That’s a standard browser safeguard.{' '}
+                </>
+              )}
+              Only paste code you trust; you can read this script in full.
             </span>
           </p>
           {showCode && (
