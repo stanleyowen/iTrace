@@ -219,38 +219,121 @@
     return [...byId.values()]
   }
 
-  // Same request as iTrace v1: legacy web endpoint, CSRF header only, empty body.
-  // A response counts as success unless it's an HTTP error or an explicit non-"ok" status.
+  /*
+   * Unfollow uses the same GraphQL mutation as Instagram's own Unfollow button
+   * (usePolarisUnfollowMutation). UNFOLLOW_DOC_ID is a persisted-query id that
+   * Instagram rotates when it ships a new web build; if unfollows start failing
+   * with "outdated", capture the new doc_id from DevTools (Network → filter
+   * "graphql" → fb_api_req_friendly_name: usePolarisUnfollowMutation).
+   */
+  const UNFOLLOW_DOC_ID = '27789106940691111'
+  const UNFOLLOW_FRIENDLY_NAME = 'usePolarisUnfollowMutation'
+  const ASBD_ID = '359341'
+
+  /** Page tokens Instagram embeds in its HTML (fb_dtsg, lsd, actor id). Read once. */
+  let pageTokens = null
+  function readPageTokens() {
+    if (pageTokens) return pageTokens
+    const fromRequire = (name) => {
+      try {
+        return window.require?.(name)?.token || ''
+      } catch {
+        return ''
+      }
+    }
+    let dtsg = fromRequire('DTSGInitialData')
+    let lsd = fromRequire('LSD')
+    let actor = ''
+    for (const script of document.scripts) {
+      const text = script.textContent
+      if (!text) continue
+      dtsg ||= text.match(/"DTSGInitialData",\[\],\{"token":"([^"]+)"/)?.[1] || ''
+      lsd ||= text.match(/"LSD",\[\],\{"token":"([^"]+)"/)?.[1] || ''
+      actor ||= text.match(/"actorID":"(\d+)"/)?.[1] || ''
+      if (dtsg && lsd && actor) break
+    }
+    if (!dtsg || !lsd) return null
+    pageTokens = { dtsg, lsd, actor }
+    return pageTokens
+  }
+
+  /** Instagram's GraphQL responses may be prefixed with "for (;;);" or stream several JSON lines. */
+  function parseGraphql(text) {
+    const body = text.replace(/^for \(;;\);/, '').trim()
+    try {
+      return JSON.parse(body)
+    } catch {
+      try {
+        return JSON.parse(body.split('\n')[0])
+      } catch {
+        return null
+      }
+    }
+  }
+
   async function unfollowUser(id) {
     const csrfToken = getCookie('csrftoken')
     if (!csrfToken) throw new IgError('auth', 'Missing csrftoken cookie. Refresh Instagram and try again.')
+    const tokens = readPageTokens()
+    if (!tokens) {
+      throw new IgError('auth', 'Couldn’t read Instagram’s page tokens. Refresh instagram.com, then run iTrace again.')
+    }
+
+    const form = new URLSearchParams({
+      __d: 'www',
+      __user: '0',
+      __a: '1',
+      __comet_req: '7',
+      fb_dtsg: tokens.dtsg,
+      jazoest: '2' + [...tokens.dtsg].reduce((sum, ch) => sum + ch.charCodeAt(0), 0),
+      lsd: tokens.lsd,
+      fb_api_caller_class: 'RelayModern',
+      fb_api_req_friendly_name: UNFOLLOW_FRIENDLY_NAME,
+      server_timestamps: 'true',
+      variables: JSON.stringify({ target_user_id: String(id), container_module: 'profile' }),
+      doc_id: UNFOLLOW_DOC_ID,
+    })
+    if (tokens.actor) form.set('av', tokens.actor)
 
     let res
     try {
-      res = await fetch('https://www.instagram.com/web/friendships/' + id + '/unfollow/', {
+      res = await fetch('/api/graphql', {
         method: 'POST',
         headers: {
           'content-type': 'application/x-www-form-urlencoded',
           'x-csrftoken': csrfToken,
+          'x-ig-app-id': APP_ID,
+          'x-asbd-id': ASBD_ID,
+          'x-fb-lsd': tokens.lsd,
+          'x-fb-friendly-name': UNFOLLOW_FRIENDLY_NAME,
         },
-        mode: 'cors',
         credentials: 'include',
-        body: '',
+        body: form,
       })
     } catch {
       throw new IgError('network', 'Network error. Check your connection.')
     }
-    const data = await res.json().catch(() => ({}))
-    if (res.ok && !(data && data.status && data.status !== 'ok')) return
+    const data = parseGraphql(await res.text().catch(() => ''))
+
+    // Success only when Instagram confirms we no longer follow them.
+    const status = data?.data?.xdt_destroy_friendship?.friendship_status
+    if (res.ok && status && status.following === false) return
 
     // Failed — classify it so a block halts the queue instead of hammering on.
-    const message = String((data && (data.feedback_message || data.message)) || '')
+    const errors = Array.isArray(data?.errors) ? data.errors : []
+    const message = String(
+      data?.feedback_message || data?.message || errors.map((e) => e?.message || e?.summary || '').join(' ') || '',
+    )
     if (res.status === 429 || data?.spam || RATE_LIMIT_RE.test(message)) {
       throw new IgError('rate_limit', message || 'Instagram is limiting unfollows right now.', res.status)
     }
     if (res.status === 401 || data?.require_login || /login_required|checkpoint|challenge/i.test(message)) {
       throw new IgError('auth', 'Instagram needs you to log in or confirm it’s you. Refresh instagram.com, then try again.', res.status)
     }
+    if (/persisted|doc_?id|document/i.test(message) || (res.ok && data?.data && !('xdt_destroy_friendship' in data.data))) {
+      throw new IgError('outdated', 'Instagram changed its unfollow request, so iTrace stopped. Check for an updated iTrace script.', res.status)
+    }
+    if (status?.following) throw new IgError('http', 'Instagram didn’t unfollow this account.', res.status)
     throw new IgError('http', message || 'Unfollow failed (HTTP ' + res.status + ').', res.status)
   }
 
@@ -972,7 +1055,8 @@ button:disabled{cursor:not-allowed;opacity:.45}
         state.unfollowed.add(user.id)
         state.failed.delete(user.id)
       } catch (error) {
-        if (error.kind === 'rate_limit' || error.kind === 'auth') {
+        // These won't fix themselves on the next account, so stop the whole run.
+        if (error.kind === 'rate_limit' || error.kind === 'auth' || error.kind === 'outdated') {
           run.halted = error.kind === 'rate_limit'
             ? 'Instagram is limiting unfollows, so iTrace stopped. Wait at least a few hours (ideally 24 h) before trying again.'
             : error.message
