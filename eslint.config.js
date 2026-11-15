@@ -19,6 +19,13 @@ export default defineConfig([
     },
   },
   {
+    // Injected into instagram.com as a standalone console script.
+    files: ["src/overlay/**/*.js"],
+    languageOptions: {
+      globals: { ...globals.browser, __ITRACE_CONFIG__: "readonly" },
+    },
+  },
+  {
     files: ["vite.config.js", "eslint.config.js"],
     languageOptions: {
       globals: globals.node,
